@@ -1,0 +1,199 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// =========== MODELOS DE LA BASE DE DATOS ===========
+
+// Tabla central para todas las personas y sus credenciales.
+model Usuario {
+  id            BigInt    @id @default(autoincrement())
+  rut           String    @unique @db.VarChar(12)
+  password      String    @db.VarChar(255)
+  nombres       String    @db.VarChar(100)
+  apellidos     String    @db.VarChar(100)
+  celular       String?   @db.VarChar(15)
+  email         String?   @unique @db.VarChar(255)
+  sexo          SexoTipo?
+  activo        Boolean?  @default(true)
+
+  // Relaciones inversas (un usuario puede tener estos perfiles)
+  medico        Medico?
+  paciente      Paciente?
+  administrador Administrador?
+
+  @@map("usuario")
+}
+
+// Catálogo de previsiones de salud.
+model Prevision {
+  id      Int        @id @default(autoincrement())
+  nombre  String     @unique @db.VarChar(100)
+  
+  pacientes Paciente[]
+
+  @@map("prevision")
+}
+
+// Catálogo de especialidades médicas.
+model Especialidad {
+  id                Int                 @id @default(autoincrement())
+  nombre            String              @unique @db.VarChar(100)
+  
+  medicoEspecialidad MedicoEspecialidad[]
+
+  @@map("especialidad")
+}
+
+
+// =========== MODELOS DE PERFILES (ANEXOS A USUARIO) ===========
+
+// Perfil para usuarios que son médicos.
+model Medico {
+  id                 BigInt                @id @default(autoincrement())
+  usuario            Usuario               @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+  usuario_id         BigInt                @unique
+  numero_registro    Int?                  @unique
+  modo_atencion      ModoAtencionTipo?
+
+  medicoEspecialidad MedicoEspecialidad[]
+  disponibilidades   DisponibilidadMedico[]
+  agendas            Agenda[]
+
+  @@map("medico")
+}
+
+// Perfil para usuarios que son pacientes.
+model Paciente {
+  id           BigInt     @id @default(autoincrement())
+  usuario      Usuario    @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+  usuario_id   BigInt     @unique
+  prevision    Prevision? @relation(fields: [prevision_id], references: [id])
+  prevision_id Int?
+  
+  agendas      Agenda[]
+
+  @@map("paciente")
+}
+
+// Perfil para usuarios que son administradores.
+model Administrador {
+  id         BigInt  @id @default(autoincrement())
+  usuario    Usuario @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+  usuario_id BigInt  @unique
+
+  @@map("administrador")
+}
+
+
+// =========== MODELOS DE RELACIONES Y EVENTOS ===========
+
+// Tabla puente para las especialidades de cada médico.
+model MedicoEspecialidad {
+  medico          Medico     @relation(fields: [medico_id], references: [id], onDelete: Cascade)
+  medico_id       BigInt
+  especialidad    Especialidad @relation(fields: [especialidad_id], references: [id], onDelete: Restrict)
+  especialidad_id Int
+
+  @@id([medico_id, especialidad_id])
+  @@map("medico_especialidad")
+}
+
+// Horarios y duración de atención de los médicos.
+model DisponibilidadMedico {
+  id           BigInt     @id @default(autoincrement())
+  medico       Medico     @relation(fields: [medico_id], references: [id], onDelete: Cascade)
+  medico_id    BigInt
+  dia          DiaSemana
+  hora_inicio  DateTime   @db.Time()
+  hora_fin     DateTime   @db.Time()
+  duracion_min Int        @db.SmallInt
+  activo       Boolean?   @default(true)
+
+  @@map("disponibilidad_medico")
+}
+
+// Tabla principal para las citas agendadas y bloqueos.
+model Agenda {
+  id          BigInt              @id @default(autoincrement())
+  medico      Medico              @relation(fields: [medico_id], references: [id])
+  medico_id   BigInt
+  paciente    Paciente?           @relation(fields: [paciente_id], references: [id])
+  paciente_id BigInt?
+  hora_inicio DateTime            @db.Timestamptz(6)
+  hora_fin    DateTime            @db.Timestamptz(6)
+  motivo      String              @db.Text
+  estado_cita EstadoCita?
+  tipo        TipoEntradaAgenda
+
+  notificaciones Notificaciones[]
+
+  @@map("agenda")
+}
+
+// Tabla para gestionar el envío de notificaciones.
+model Notificaciones {
+  id              BigInt              @id @default(autoincrement())
+  agenda          Agenda              @relation(fields: [agenda_id], references: [id], onDelete: Cascade)
+  agenda_id       BigInt
+  canal           CanalNotificacion
+  programada_para DateTime            @db.Date
+  estado          EstadoNotificacion  @default(Pendiente)
+
+  @@map("notificaciones")
+}
+
+
+// =========== TIPOS ENUMERADOS (ENUM) ===========
+
+enum DiaSemana {
+  Lunes
+  Martes
+  Miercoles @map("Miércoles")
+  Jueves
+  Viernes
+  Sabado    @map("Sábado")
+  Domingo
+}
+
+enum ModoAtencionTipo {
+  Fonasa
+  Isapre
+  Particular
+  Fonasa_e_Isapre @map("Fonasa e Isapre")
+}
+
+enum SexoTipo {
+  Masculino
+  Femenino
+  Otro
+}
+
+enum CanalNotificacion {
+  Email
+  SMS
+  WhatsApp
+}
+
+enum EstadoNotificacion {
+  Pendiente
+  Enviado
+  Fallido
+}
+
+enum EstadoCita {
+  Programada
+  Confirmada
+  Cancelada
+  Completada
+  No_Asistio @map("No Asistió")
+}
+
+enum TipoEntradaAgenda {
+  Cita
+  Bloqueo
+}
